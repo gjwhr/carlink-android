@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>APK 安装器</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+
+<header>
+  <div class="field">adb
+    <input type="text" id="adbPath" style="width:280px" placeholder="未找到 adb">
+    <button class="sm" id="btnAdbSave">保存</button>
+    <span id="adbVer" class="muted"></span>
+  </div>
+  <div class="spacer"></div>
+  <div class="field">设备
+    <select id="selDev" style="min-width:200px"></select>
+    <button class="sm" id="btnDevRefresh">刷新</button>
+  </div>
+  <span id="gateState" class="pill">闸门：未知</span>
+  <button id="btnUnlock">解锁 shell 闸门</button>
+</header>
+
+<div class="app">
+  <nav id="nav">
+    <button data-p="device" class="on">设备与连接</button>
+    <button data-p="install">安装 APK</button>
+    <button data-p="apps">应用管理</button>
+    <button data-p="procs">进程</button>
+    <button data-p="perf">性能</button>
+    <button data-p="boot">启动项</button>
+    <button data-p="files">文件</button>
+    <button data-p="log">日志 logcat</button>
+    <button data-p="shell">Shell / 属性</button>
+  </nav>
+
+  <main>
+    <!-- ------------------------------------------------ 设备 -->
+    <section class="page on" id="p-device">
+      <div class="grid2">
+        <div>
+          <div class="card">
+            <h3>已连接设备</h3>
+            <div class="scroll sm"><table>
+              <thead><tr><th>序列号</th><th>状态</th><th>型号</th></tr></thead>
+              <tbody id="tbDev"></tbody>
+            </table></div>
+            <div class="row" style="margin-top:8px">
+              <button class="sm" id="btnUseDev">使用选中</button>
+              <button class="sm" id="btnDisconnect">断开</button>
+              <button class="sm" id="btnWifi">无线 5555</button>
+              <button class="sm primary" id="btnUsb">USB 有线连接（OTG）</button>
+            </div>
+            <pre id="usbDiagBox" class="hint" style="display:none;white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto"></pre>
+          </div>
+
+          <div class="card">
+            <h3>车机 ADB / USB 模式 <span class="sub">给当前连接的车机下发</span></h3>
+            <div class="row">
+              <button class="sm primary" id="btnOpen5555">打开 5555 端口</button>
+              <button class="sm" id="btnLockUsb">锁定有线 ADB</button>
+              <button class="sm" id="btnCarUsb">切回 USB 模式</button>
+            </div>
+            <pre id="adbModeBox" class="hint" style="display:none;white-space:pre-wrap;word-break:break-all;max-height:180px;overflow:auto"></pre>
+            <div class="hint" style="margin-top:6px">打开 5555：写入 persist.adb.tcp.port=5555 + vendor.adbd.disable_tcp=false，并向 adbd 发送 tcpip:5555；完成后可用车机 wlan0 IP:5555 无线连接。锁定有线 ADB：设置 sys.usb.device_mode=enable_persist，重启后仍保持 USB ADB。切回 USB 模式：发送 adb usb，关闭 5555 监听。</div>
+          </div>
+
+          <div class="card">
+            <h3>无线 ADB 连接 <span class="sub">mDNS 自动找端口（支持无线调试随机端口 + 配对码配对）</span></h3>
+            <div class="row">
+              <span class="muted">网段</span>
+              <select id="selNet" style="min-width:160px"></select>
+              <button class="sm" id="btnNets">识别</button>
+              <span class="muted">端口</span>
+              <input type="text" id="inPorts" value="5555" style="width:90px">
+              <span class="muted">并发</span>
+              <input type="text" id="inWorkers" value="256" style="width:60px">
+              <button class="sm primary" id="btnScan">开始扫描</button>
+              <button class="sm" id="btnScanStop">停止</button>
+              <span id="scanProg" class="muted"></span>
+            </div>
+            <div class="row">
+              <span class="muted">手动地址</span>
+              <input type="text" id="inManual" placeholder="车机 IP（可填 IP:配对端口；端口留空自动找）" style="width:240px">
+              <button class="sm" id="btnConnectManual">连接</button>
+              <button class="sm primary" id="btnFindPort">自动找无线端口（mDNS/扫描）</button>
+              <button class="sm" id="btnArp">ARP 候选</button>
+            </div>
+            <div class="row">
+              <span class="muted">无线调试配对码</span>
+              <input type="text" id="inPairCode" placeholder="车机“使用配对码配对设备”显示的6位数字" style="width:230px" maxlength="8" inputmode="numeric">
+              <button class="sm primary" id="btnPair">配对并连接</button>
+              <span id="pairState" class="muted"></span>
+            </div>
+            <div class="hint" style="margin:4px 0">Android 11+ 无线调试端口是随机的，走 TLS 加密：首次连接需在车机打开“无线调试 → 使用配对码配对设备”，把 6 位配对码填到上面后点“配对并连接”；配对一次后本机密钥会被车机记住，之后点“自动找无线端口”即可自动发现并连接。若 mDNS 搜不到，可在“手动地址”里填车机的 IP（或车机配对弹窗显示的 IP:配对端口），App 会用邻居/活跃主机 + 并发端口扫描兜底，不依赖 root。</div>
+            <div class="bar"><i id="scanBar"></i></div>
+            <div class="scroll sm"><table>
+              <thead><tr><th>地址</th><th>端口</th><th>型号</th><th>状态</th></tr></thead>
+              <tbody id="tbCand"></tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>设备信息</h3>
+          <div class="row">
+            <button class="sm" id="btnInfo">刷新</button>
+            <button class="sm" id="btnInfoExport">导出为文本</button>
+          </div>
+          <dl class="kv" id="kvInfo"></dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 安装 -->
+    <section class="page" id="p-install">
+      <div class="split">
+        <div class="card">
+          <h3>手机文件</h3>
+          <div class="drop" id="drop">点这里选择手机里的 .apk，或点「浏览…」</div>
+          <div class="row">
+            <input type="text" id="inPcPath" class="grow" placeholder="上传后显示文件，或直接选 APK">
+            <button class="sm" id="btnPcBrowse">浏览…</button>
+          </div>
+          <div class="row">
+            <input type="text" id="inPkg" class="grow" placeholder="包名（可留空，自动从 APK 解析）">
+            <button class="sm" id="btnPcClear">清空</button>
+          </div>
+          <div class="row">
+            <button class="sm primary" id="btnAddLocal">加入队列</button>
+            <span class="muted" id="pcHint">把 .apk 文件拖进来也行</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>车机目录</h3>
+          <div class="row">
+            <input type="text" id="inDevApkDir" value="/sdcard/Download" class="grow">
+            <button class="sm primary" id="btnDevApkRefresh">刷新目录</button>
+          </div>
+          <div class="scroll sm"><table>
+            <thead><tr><th>文件</th><th class="num" style="width:90px">大小</th></tr></thead>
+            <tbody id="tbDevApk"></tbody>
+          </table></div>
+          <div class="row" style="margin-top:8px">
+            <button class="sm primary" id="btnAddDev">加入队列</button>
+            <span class="muted">先在上面选中 APK（可多选）</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>安装队列 <span class="sub" id="qSummary">队列：0 个任务，已完成 0 个</span></h3>
+        <div class="scroll sm"><table>
+          <thead><tr><th>任务</th><th style="width:220px">进度</th><th style="width:80px">状态</th></tr></thead>
+          <tbody id="tbQueue"></tbody>
+        </table></div>
+        <div class="row" style="margin-top:8px;justify-content:flex-end">
+          <button class="sm" id="btnClearQueue">清空队列</button>
+          <button class="sm primary" id="btnInstall">开始安装</button>
+        </div>
+      </div>
+
+      <div class="term light" id="instLog" style="height:150px"></div>
+    </section>
+
+    <!-- ------------------------------------------------ 应用 -->
+    <section class="page" id="p-apps">
+      <div class="card">
+        <h3>应用列表</h3>
+        <div class="row">
+          <button class="sm" id="btnAppsRefresh">刷新</button>
+          <label class="chk"><input type="checkbox" id="ckSys"> 包含系统应用</label>
+          <label class="chk"><input type="checkbox" id="ckLabel" checked> 读取应用名称</label>
+          <label class="chk"><input type="checkbox" id="ckVer" checked> 读取版本号</label>
+          <span class="muted">过滤</span>
+          <input type="text" id="inAppFilter" placeholder="名称或包名" style="width:200px">
+          <span id="appCount" class="muted"></span>
+        </div>
+        <div class="scroll"><table id="tblApps">
+          <thead><tr><th>应用名称</th><th>包名</th><th>版本</th><th>类型</th><th>状态</th><th>路径</th></tr></thead>
+          <tbody id="tbApps"></tbody>
+        </table></div>
+        <div class="row" style="margin-top:8px">
+          <button class="sm" id="btnStart">启动</button>
+          <button class="sm" id="btnStop">强制停止</button>
+          <button class="sm" id="btnClear">清除数据</button>
+          <button class="sm" id="btnDisable">禁用</button>
+          <button class="sm" id="btnEnable">启用</button>
+          <button class="sm" id="btnExport">导出 APK</button>
+          <button class="sm" id="btnBackup">备份到车机</button>
+          <button class="sm" id="btnBgLimit">限制后台</button>
+          <button class="sm" id="btnBgAllow">恢复后台</button>
+          <button class="sm danger" id="btnUninstall">卸载</button>
+          <button class="sm" id="btnCopyPkg">复制包名</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 进程 -->
+    <section class="page" id="p-procs">
+      <div class="card">
+        <h3>进程列表</h3>
+        <div class="row">
+          <button class="sm" id="btnProcsRefresh">刷新</button>
+          <label class="chk"><input type="checkbox" id="ckHideProc" checked> 隐藏系统进程</label>
+          <span class="muted">过滤</span>
+          <input type="text" id="inProcFilter" style="width:200px">
+          <span id="procCount" class="muted"></span>
+        </div>
+        <div class="scroll"><table>
+          <thead><tr><th class="num">PID</th><th class="num">PPID</th><th>用户</th><th class="num">内存</th><th>进程</th></tr></thead>
+          <tbody id="tbProcs"></tbody>
+        </table></div>
+        <div class="row" style="margin-top:8px">
+          <button class="sm danger" id="btnKill">结束进程</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 性能 -->
+    <section class="page" id="p-perf">
+      <div class="grid2">
+        <div class="card">
+          <h3>内存 <span class="sub">/proc/meminfo + /proc/swaps</span></h3>
+          <div class="row">
+            <button class="sm" id="btnPerfRefresh">刷新</button>
+            <label class="chk"><input type="checkbox" id="ckPerfAuto"> 每 5 秒自动刷新</label>
+            <span id="memSummary" class="muted"></span>
+          </div>
+          <div class="scroll sm"><table>
+            <thead><tr><th>项目</th><th class="num">大小</th><th>占比 / 说明</th></tr></thead>
+            <tbody id="tbMem"></tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <h3>CPU <span class="sub">dumpsys cpuinfo</span></h3>
+          <div class="row"><span id="cpuSummary" class="muted">点「刷新」读取占用排行</span></div>
+          <div class="scroll sm"><table>
+            <thead><tr><th class="num">占用</th><th>进程</th><th>明细</th></tr></thead>
+            <tbody id="tbCpu"></tbody>
+          </table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 启动项 -->
+    <section class="page" id="p-boot">
+      <div class="card">
+        <h3>开机自启组件 <span class="sub">响应开机广播的接收器</span></h3>
+        <div class="row">
+          <button class="sm" id="btnBootRefresh">刷新</button>
+          <label class="chk"><input type="checkbox" id="ckBootSys"> 含系统组件</label>
+          <span class="muted">过滤</span>
+          <input type="text" id="inBootFilter" placeholder="包名或组件" style="width:200px">
+          <span id="bootCount" class="muted"></span>
+        </div>
+        <div class="scroll"><table>
+          <thead><tr><th>包名</th><th>组件</th><th>触发的动作</th><th style="width:70px">状态</th></tr></thead>
+          <tbody id="tbBoot"></tbody>
+        </table></div>
+        <div class="row" style="margin-top:8px">
+          <button class="sm danger" id="btnBootDisable">停用选中</button>
+          <button class="sm" id="btnBootEnable">恢复选中</button>
+          <span class="muted">停用需要系统权限；普通 shell 没权限时会自动用已解锁的 root 再试一次</span>
+        </div>
+        <h3 style="margin-top:16px">最近停用 <span class="sub">本轮会话记录，方便一键恢复</span></h3>
+        <div class="scroll sm"><table>
+          <thead><tr><th>组件</th><th style="width:100px"></th></tr></thead>
+          <tbody id="tbBootRecent"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 文件 -->
+    <section class="page" id="p-files">
+      <div class="card">
+        <h3>设备文件</h3>
+        <div class="row">
+          <button class="sm" id="btnUp">上级</button>
+          <button class="sm" id="btnFilesRefresh">刷新</button>
+          <input type="text" id="inPath" value="/sdcard" class="grow">
+          <button class="sm" id="btnGo">跳转</button>
+          <button class="sm" onclick="filesGoto('/sdcard')">/sdcard</button>
+          <button class="sm" onclick="filesGoto('/sdcard/Download')">下载目录</button>
+          <button class="sm" onclick="filesGoto('/data/local/tmp')">/data/local/tmp</button>
+          <button class="sm" onclick="filesGoto('/')">/</button>
+        </div>
+        <div class="row">
+          <button class="sm" id="btnUpload">上传文件…</button>
+          <button class="sm" id="btnDownload">下载选中</button>
+          <button class="sm primary" id="btnInstallDev">安装选中 APK</button>
+          <button class="sm danger" id="btnDel">删除</button>
+          <button class="sm" id="btnMkdir">新建目录</button>
+          <button class="sm" id="btnRename">重命名</button>
+          <span class="muted" id="fileCount"></span>
+        </div>
+        <div class="hint">选中车机上的 APK 点「安装选中 APK」，直接按下方安装页的选项装 —— 文件不用回传电脑。</div>
+        <div class="scroll"><table>
+          <thead><tr><th style="width:34px"></th><th>名称</th><th class="num">大小</th><th>权限</th><th>日期</th></tr></thead>
+          <tbody id="tbFiles"></tbody>
+        </table></div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ 日志 -->
+    <section class="page" id="p-log">
+      <div class="card">
+        <h3>logcat</h3>
+        <div class="row">
+          <button class="sm primary" id="btnLogStart">开始实时</button>
+          <button class="sm" id="btnLogSnap">抓快照</button>
+          <button class="sm" id="btnLogClear">清空设备缓冲</button>
+          <button class="sm" id="btnLogClearWin">清空窗口</button>
+          <button class="sm" id="btnLogSave">保存</button>
+          <span class="muted">过滤（正则）</span>
+          <input type="text" id="inLogFilter" style="width:200px">
+          <label class="chk"><input type="checkbox" id="ckLogScroll" checked> 自动滚动</label>
+        </div>
+        <div class="term light" id="logView" style="height:440px"></div>
+      </div>
+    </section>
+
+    <!-- ------------------------------------------------ Shell -->
+    <section class="page" id="p-shell">
+      <div class="card">
+        <h3>执行命令</h3>
+        <div class="row">
+          <input type="text" id="inCmd" class="grow" placeholder="输入 shell 命令后回车，例如 getprop ro.product.model">
+          <button class="sm primary" id="btnRun">执行</button>
+          <button class="sm" id="btnCmdClear">清空</button>
+        </div>
+        <div class="row">
+          <span class="muted">常用</span>
+          <select id="selQuick" style="min-width:240px"></select>
+          <button class="sm" id="btnQuick">执行</button>
+          <button class="sm" id="btnShot">截屏并下载</button>
+          <button class="sm" id="btnReadPwd">读取设备密码</button>
+          <button class="sm" id="btnSetPwd">手工设置 shell 密码</button>
+          <button class="sm" id="btnPwdCand">候选密码表</button>
+        </div>
+        <div class="term" id="shellOut"></div>
+      </div>
+
+      <div class="card">
+        <h3>系统属性</h3>
+        <div class="row">
+          <button class="sm" id="btnProps">读取全部</button>
+          <span class="muted">过滤</span>
+          <input type="text" id="inPropFilter" style="width:200px">
+          <span class="muted">setprop</span>
+          <input type="text" id="inPropKey" placeholder="属性名" style="width:220px">
+          <input type="text" id="inPropVal" placeholder="值" style="width:160px">
+          <button class="sm" id="btnPropSet">写入</button>
+        </div>
+        <div class="scroll"><table>
+          <thead><tr><th>属性</th><th>值</th></tr></thead>
+          <tbody id="tbProps"></tbody>
+        </table></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<footer>
+  <div class="bar-top">
+    <strong style="color:var(--dim)">运行日志</strong>
+    <span class="muted" id="logHint"></span>
+    <div class="grow"></div>
+    <label class="chk"><input type="checkbox" id="ckLogDetail" checked> 过程细节</label>
+    <label class="chk"><input type="checkbox" id="ckLogScroll" checked> 自动滚动</label>
+    <button class="sm" id="btnLogTall">加高</button>
+    <button class="sm" id="btnLogToggle">折叠</button>
+    <button class="sm" id="btnLogClearAll">清空</button>
+  </div>
+  <div id="logbox"></div>
+</footer>
+
+<div class="mask" id="pwdMask">
+  <div class="modal">
+    <h3>需要 shell 密码</h3>
+    <p class="muted" id="pwdWhy">这台设备的 adb shell 被密码闸门拦住了。</p>
+    <div class="row">
+      <input type="password" id="pwdInput" class="w100" placeholder="输入车机的 shell 密码" autocomplete="off">
+    </div>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="pwdShow">显示</label>
+      <label class="chk"><input type="checkbox" id="pwdRemember" checked>加入候选密码表</label>
+      <div class="grow"></div>
+      <button class="sm" id="pwdJdwp">用 JDWP 再试</button>
+      <button class="sm" id="pwdCancel">取消</button>
+      <button class="sm primary" id="pwdOk">确定</button>
+    </div>
+    <div class="err" id="pwdErr"></div>
+  </div>
+</div>
+
+<div class="mask" id="cfMask">
+  <div class="modal">
+    <h3 id="cfTitle">确认操作</h3>
+    <div id="cfBody" style="font-size:13px;line-height:1.7"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:14px">
+      <button class="sm" id="cfNo">取消</button>
+      <button class="sm danger" id="cfYes">确定执行</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="candMask">
+  <div class="modal">
+    <h3>候选密码表 <span class="sub">解锁时按顺序自动尝试</span></h3>
+    <div class="scroll sm" style="margin-bottom:8px"><table>
+      <thead><tr><th>密码</th><th style="width:110px">来源</th><th style="width:60px"></th></tr></thead>
+      <tbody id="tbCand"></tbody>
+    </table></div>
+    <div class="row">
+      <input type="text" id="inCand" class="grow" placeholder="新增一个候选密码" autocomplete="off">
+      <button class="sm primary" id="btnCandAdd">添加</button>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="sm" id="btnCandClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="mask" id="localMask">
+  <div class="modal" style="width:620px">
+    <h3>从电脑选择 APK <span class="sub">程序在本机直接读取，不经过浏览器上传</span></h3>
+    <div class="row">
+      <button class="sm" id="btnLocalUp">上级</button>
+      <input type="text" id="inLocalPath" class="grow" placeholder="例如 C:\Users\...\Downloads">
+      <button class="sm" id="btnLocalGo">打开</button>
+    </div>
+    <div class="scroll" style="max-height:320px"><table>
+      <thead><tr><th>名称</th><th class="num">大小</th></tr></thead>
+      <tbody id="tbLocal"></tbody>
+    </table></div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="sm" id="btnLocalClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="fileApk" multiple accept=".apk,.apks,.xapk" style="display:none">
+<input type="file" id="fileAny" multiple style="display:none">
+<div class="toast" id="toast"></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

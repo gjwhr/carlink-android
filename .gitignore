@@ -1,0 +1,21 @@
+# 构建产物
+classes/
+dex/
+stub_classes/
+classes.jar
+res.zip
+unsigned.apk
+aligned.apk
+*.idsig
+*-release.apk
+
+# 签名证书与本地环境
+ks.jks
+*.jks
+local.properties
+
+# 测试/临时产物
+test/out/
+test/*.class
+layout_test*.png
+*.log
